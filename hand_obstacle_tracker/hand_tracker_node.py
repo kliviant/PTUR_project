@@ -100,10 +100,12 @@ class HandTrackerNode(Node):
         self.create_subscription(Image, g("color_topic").value, self.cb_color, qos_profile_sensor_data)
         self.create_subscription(Image, g("depth_topic").value, self.cb_depth, qos_profile_sensor_data)
 
+        from rclpy.qos import qos_profile_system_default
+        
         color_sub = message_filters.Subscriber(self, Image, g("color_topic").value,
-                                               qos_profile=qos_profile_sensor_data)
+                                               qos_profile=qos_profile_system_default)
         depth_sub = message_filters.Subscriber(self, Image, g("depth_topic").value,
-                                               qos_profile=qos_profile_sensor_data)
+                                               qos_profile=qos_profile_system_default)
         self.sync = message_filters.ApproximateTimeSynchronizer(
             [color_sub, depth_sub], queue_size=10, slop=0.1)
         self.sync.registerCallback(self.on_frames)
@@ -158,17 +160,19 @@ class HandTrackerNode(Node):
         # Создаем копию изображения для отладки
         debug_img = color.copy()
         
-        if not results or not results[0].keypoints or not results[0].keypoints.xy:
-            if self.sync_count % 30 == 0:
-                self.get_logger().info("👤 Люди не найдены")
+        # СТАЛО (правильная проверка тензора):
+        if not results:
             self.clear_object(stamp)
             self.publish_debug_image(debug_img, [])
             return
 
         kpts = results[0].keypoints
-        xy = kpts.xy.cpu().numpy()
-        conf = (kpts.conf.cpu().numpy() if kpts.conf is not None
-                else np.ones(xy.shape[:2]))
+        if kpts is None or kpts.xy is None or len(kpts.xy) == 0:
+            if self.sync_count % 30 == 0:
+                self.get_logger().info("👤 Люди не найдены")
+            self.clear_object(stamp)
+            self.publish_debug_image(debug_img, [])
+            return
 
         candidates = []
         all_detections = []  # Для визуализации
